@@ -204,6 +204,15 @@ public class ICStream implements HCB, ScaleFactorTable, IQTable {
         }
     }
 
+    /** pulses are added to the quantized values, only long windows have them */
+    private void addPulses(int offset, int length, int[] buf) {
+        for (int i = 0; i < pulseCount; i++) {
+            int j = pulseOffset[i] - offset;
+            if (j >= 0 && j < length)
+                buf[j] += buf[j] > 0 ? pulseAmp[i] : -pulseAmp[i];
+        }
+    }
+
     private void decodeSpectralData(BitStream in) throws AACException {
         Arrays.fill(iqData, 0);
         int maxSFB = info.getMaxSFB();
@@ -228,7 +237,7 @@ public class ICStream implements HCB, ScaleFactorTable, IQTable {
                         float energy = 0;
 
                         for (int k = 0; k < width; k++) {
-                            randomState *= 1664525 + 1013904223;
+                            randomState = randomState * 1664525 + 1013904223;
                             iqData[off + k] = randomState;
                             energy += iqData[off + k] * iqData[off + k];
                         }
@@ -243,6 +252,7 @@ public class ICStream implements HCB, ScaleFactorTable, IQTable {
                         int num = (hcb >= FIRST_PAIR_HCB) ? 2 : 4;
                         for (int k = 0; k < width; k += num) {
                             Huffman.decodeSpectralData(in, hcb, buf, 0);
+                            if (pulseDataPresent) addPulses(off + k, num, buf);
 
                             // inverse quantization & scaling
                             for (int j = 0; j < num; j++) {

@@ -1,16 +1,23 @@
 package net.sourceforge.jaad.mp4.api;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import net.sourceforge.jaad.mp4.MP4Input;
 import net.sourceforge.jaad.mp4.boxes.Box;
+import net.sourceforge.jaad.mp4.boxes.BoxFactory;
 import net.sourceforge.jaad.mp4.boxes.BoxTypes;
 import net.sourceforge.jaad.mp4.boxes.impl.HandlerBox;
 import net.sourceforge.jaad.mp4.boxes.impl.MovieHeaderBox;
+import net.sourceforge.jaad.mp4.boxes.impl.TrackExtendsBox;
+import net.sourceforge.jaad.mp4.boxes.impl.TrackFragmentHeaderBox;
+import net.sourceforge.jaad.mp4.boxes.impl.TrackFragmentRunBox;
 
 
 public class Movie {
@@ -21,7 +28,19 @@ public class Movie {
     private final MetaData metaData;
     private final List<Protection> protections;
 
+    /** true when frames are in "moof" boxes following "moov", e.g. dash */
+    private final boolean fragmented;
+    /** default values of fragments by track id */
+    private final Map<Long, TrackExtendsBox> trackExtends = new HashMap<>();
+    /** where the box after the last read one is */
+    private long nextBox;
+
     public Movie(Box moov, MP4Input in) {
+        this(moov, in, List.of());
+    }
+
+    /** @param boxes top level boxes which have been already read, the input is in or after the last one */
+    public Movie(Box moov, MP4Input in, List<Box> boxes) {
         this.in = in;
 
         // create tracks
@@ -32,6 +51,18 @@ public class Movie {
         for (Box trackBox : trackBoxes) {
             track = createTrack(trackBox);
             if (track != null) tracks.add(track);
+        }
+
+        // movie fragments
+        fragmented = moov.hasChild(BoxTypes.MOVIE_EXTENDS_BOX);
+        if (fragmented) {
+            for (Box trex : moov.getChild(BoxTypes.MOVIE_EXTENDS_BOX).getChildren(BoxTypes.TRACK_EXTENDS_BOX)) {
+                trackExtends.put(((TrackExtendsBox) trex).getTrackID(), (TrackExtendsBox) trex);
+            }
+            for (Box box : boxes) {
+                if (box.getType() == BoxTypes.MOVIE_FRAGMENT_BOX) addFragment(box);
+                nextBox = endOf(box);
+            }
         }
 
         // read metadata: moov.meta/moov.udta.meta
@@ -60,7 +91,77 @@ public class Movie {
             case HandlerBox.TYPE_SOUND -> new AudioTrack(trak, in);
             default -> null;
         };
+        if (track != null) track.setMovie(this);
         return track;
+    }
+
+    /** @return exclusive, size 0 means "until the end of the file" */
+    private static long endOf(Box box) {
+        return box.getSize() == 0 ? Long.MAX_VALUE : box.getOffset() + box.getSize();
+    }
+
+    /**
+     * Reads the next movie fragment, and adds its frames to the tracks.
+     *
+     * @return false when there are no more fragments
+     */
+    boolean readNextFragment() throws IOException {
+        boolean found = false;
+        while (fragmented && nextBox != Long.MAX_VALUE) {
+            long diff = nextBox - in.getOffset();
+            Box box;
+            try {
+                if (diff > 0) in.skipBytes(diff);
+                else if (diff < 0) in.seek(nextBox);
+                box = BoxFactory.parseBox(null, in);
+            } catch (EOFException e) {
+                nextBox = Long.MAX_VALUE;
+                break;
+            }
+            nextBox = endOf(box);
+            if (box.getType() == BoxTypes.MOVIE_FRAGMENT_BOX) {
+                addFragment(box);
+                found = true;
+            } else if (found && box.getType() == BoxTypes.MEDIA_DATA_BOX) {
+                // now the input is ready for reading the frames, a stream can't go back
+                break;
+            }
+        }
+        return found;
+    }
+
+    private void addFragment(Box moof) {
+        long offset = moof.getOffset();
+        for (Box traf : moof.getChildren(BoxTypes.TRACK_FRAGMENT_BOX)) {
+            TrackFragmentHeaderBox tfhd = (TrackFragmentHeaderBox) traf.getChild(BoxTypes.TRACK_FRAGMENT_HEADER_BOX);
+            TrackExtendsBox trex = trackExtends.get(tfhd.getTrackID());
+
+            // without an explicit offset, data follows the one of the previous track
+            long base = tfhd.isBaseDataOffsetPresent() ? tfhd.getBaseDataOffset()
+                    : tfhd.isDefaultBaseMoof() ? moof.getOffset() : offset;
+            long duration = tfhd.isDefaultSampleDurationPresent() ? tfhd.getDefaultSampleDuration()
+                    : trex != null ? trex.getDefaultSampleDuration() : 0;
+            long size = tfhd.isDefaultSampleSizePresent() ? tfhd.getDefaultSampleSize()
+                    : trex != null ? trex.getDefaultSampleSize() : 0;
+
+            Track track = null;
+            for (Track t : tracks) {
+                if (t.getTrackID() == tfhd.getTrackID()) track = t;
+            }
+
+            offset = base;
+            for (Box box : traf.getChildren(BoxTypes.TRACK_FRAGMENT_RUN_BOX)) {
+                TrackFragmentRunBox trun = (TrackFragmentRunBox) box;
+                // the offset is signed
+                if (trun.isDataOffsetPresent()) offset = base + (int) trun.getDataOffset();
+                for (int i = 0; i < trun.getSampleCount(); i++) {
+                    long sampleSize = trun.isSampleSizePresent() ? trun.getSampleSize()[i] : size;
+                    long sampleDuration = trun.isSampleDurationPresent() ? trun.getSampleDuration()[i] : duration;
+                    if (track != null) track.addFrame(offset, sampleSize, sampleDuration);
+                    offset += sampleSize;
+                }
+            }
+        }
     }
 
     /**

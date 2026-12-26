@@ -28,6 +28,12 @@ public class TrackFragmentRandomAccessBox extends FullBox {
         int sampleNumberLen = (int) (l & 0x3) + 1;
         entryCount = (int) in.readBytes(4);
 
+        times = new long[entryCount];
+        moofOffsets = new long[entryCount];
+        trafNumbers = new long[entryCount];
+        trunNumbers = new long[entryCount];
+        sampleNumbers = new long[entryCount];
+
         int len = (version == 1) ? 8 : 4;
 
         for (int i = 0; i < entryCount; i++) {

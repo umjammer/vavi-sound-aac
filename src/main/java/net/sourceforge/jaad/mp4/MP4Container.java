@@ -106,10 +106,10 @@ public class MP4Container {
         return compatible;
     }
 
-    // TODO: pdin, movie fragments??
+    // TODO: pdin
     public Movie getMovie() {
         if (moov == null) return null;
-        else if (movie == null) movie = new Movie(moov, in);
+        else if (movie == null) movie = new Movie(moov, in, boxes);
         return movie;
     }
 

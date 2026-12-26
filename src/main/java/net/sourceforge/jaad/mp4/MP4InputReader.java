@@ -134,7 +134,13 @@ abstract public class MP4InputReader implements MP4Input {
         long l = 0;
 
         while (l < n) {
-            l += skip((int) (n - l));
+            long skipped = skip((int) Math.min(n - l, Integer.MAX_VALUE));
+            if (skipped <= 0) {
+                // reached the end, or skip just can't, then reading tells which
+                readByte();
+                skipped = 1;
+            }
+            l += skipped;
         }
     }
 }
