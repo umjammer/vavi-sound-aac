@@ -19,7 +19,7 @@ public class TrackFragmentHeaderBox extends FullBox {
     private boolean baseDataOffsetPresent, sampleDescriptionIndexPresent,
             defaultSampleDurationPresent, defaultSampleSizePresent,
             defaultSampleFlagsPresent;
-    private boolean durationIsEmpty;
+    private boolean durationIsEmpty, defaultBaseMoof;
     private long baseDataOffset, sampleDescriptionIndex, defaultSampleDuration,
             defaultSampleSize, defaultSampleFlags;
 
@@ -50,6 +50,7 @@ public class TrackFragmentHeaderBox extends FullBox {
         defaultSampleFlags = defaultSampleFlagsPresent ? in.readBytes(4) : 0;
 
         durationIsEmpty = ((flags & 0x10000) == 0x10000);
+        defaultBaseMoof = ((flags & 0x20000) == 0x20000);
     }
 
     public long getTrackID() {
@@ -94,6 +95,11 @@ public class TrackFragmentHeaderBox extends FullBox {
 
     public long getDefaultSampleFlags() {
         return defaultSampleFlags;
+    }
+
+    /** @return true when offsets are relative to the beginning of the movie fragment box */
+    public boolean isDefaultBaseMoof() {
+        return defaultBaseMoof;
     }
 
     public boolean isDurationIsEmpty() {

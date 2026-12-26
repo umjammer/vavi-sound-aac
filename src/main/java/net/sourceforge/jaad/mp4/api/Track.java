@@ -57,6 +57,10 @@ public abstract class Track {
     private final List<Frame> frames;
     private URL location;
     private int currentFrame;
+    /** set when frames might be added later by movie fragments */
+    private Movie movie;
+    /** end of the last frame, in time scale */
+    private long duration;
     // info structures
     protected DecoderSpecificInfo decoderSpecificInfo;
     protected DecoderInfo decoderInfo;
@@ -96,11 +100,11 @@ public abstract class Track {
         }
 
         // sample table
+        frames = new ArrayList<>();
         Box stbl = minf.getChild(BoxTypes.SAMPLE_TABLE_BOX);
         if (stbl.hasChildren()) {
-            frames = new ArrayList<>();
             parseSampleTable(stbl);
-        } else frames = Collections.emptyList();
+        }
         currentFrame = 0;
     }
 
@@ -137,6 +141,8 @@ public abstract class Track {
             off = (int) (off + sampleCounts[i]);
         }
 
+        duration = tmp;
+
         // create samples
         int current = 0;
         int lastChunk;
@@ -165,6 +171,20 @@ public abstract class Track {
         // frames need not to be time-ordered: sort by timestamp
         // TODO: is it possible to add them to the specific position?
         Collections.sort(frames);
+    }
+
+    void setMovie(Movie movie) {
+        this.movie = movie;
+    }
+
+    int getTrackID() {
+        return tkhd.getTrackID();
+    }
+
+    /** adds a frame of a movie fragment */
+    void addFrame(long offset, long size, long duration) {
+        frames.add(new Frame(getType(), offset, size, (double) this.duration / mdhd.getTimeScale()));
+        this.duration += duration;
     }
 
     // TODO: implement other entry descriptors
@@ -328,7 +348,15 @@ public abstract class Track {
      * @return true if there is at least one more frame to read.
      */
     public boolean hasMoreFrames() {
-        return currentFrame < frames.size();
+        try {
+            while (currentFrame >= frames.size()) {
+                if (movie == null || !movie.readNextFragment()) return false;
+            }
+            return true;
+        } catch (IOException e) {
+            logger.log(Level.WARNING, "reading the next movie fragment failed: " + e, e);
+            return false;
+        }
     }
 
     /**
