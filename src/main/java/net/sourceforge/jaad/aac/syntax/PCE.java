@@ -101,7 +101,7 @@ public class PCE implements Element, AudioDecoderInfo {
     @Override
     public void decode(BitStream in) throws AACException {
 
-        profile = Profile.forInt(in.readBits(2));
+        profile = Profile.forInt(1 + in.readBits(2));
 
         sampleFrequency = SampleFrequency.decode(in);
 
