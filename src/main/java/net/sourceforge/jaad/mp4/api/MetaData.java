@@ -317,8 +317,8 @@ public class MetaData {
             else if (l == BoxTypes.ALBUM_NAME_BOX) put(Field.ALBUM, data.getText());
             else if (l == BoxTypes.TRACK_NUMBER_BOX) {
                 byte[] b = data.getData();
-                put(Field.TRACK_NUMBER, (int) b[3]);
-                put(Field.TOTAL_TRACKS, (int) b[5]);
+                if (b.length >= 4) put(Field.TRACK_NUMBER, ((b[2] & 0xFF) << 8) | (b[3] & 0xFF));
+                if (b.length >= 6) put(Field.TOTAL_TRACKS, ((b[4] & 0xFF) << 8) | (b[5] & 0xFF));
             } else if (l == BoxTypes.DISK_NUMBER_BOX) put(Field.DISK_NUMBER, data.getInteger());
             else if (l == BoxTypes.COMPOSER_NAME_BOX) put(Field.COMPOSER, data.getText());
             else if (l == BoxTypes.COMMENTS_BOX) put(Field.COMMENTS, data.getText());

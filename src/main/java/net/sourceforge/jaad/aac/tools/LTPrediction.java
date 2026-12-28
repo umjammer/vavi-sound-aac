@@ -35,8 +35,18 @@ public class LTPrediction {
         states = new int[4 * frameLength];
     }
 
+    public boolean isPresent() {
+        return isPresent;
+    }
+
     public void decode(BitStream in, ICSInfo info, Profile profile) throws AACException {
         lag = 0;
+
+        isPresent = in.readBool();
+        if (!isPresent) {
+            return;
+        }
+
         if (profile.equals(Profile.AAC_LD)) {
             lagUpdate = in.readBool();
             if (lagUpdate) lag = in.readBits(10);
@@ -117,6 +127,7 @@ public class LTPrediction {
                 states[(frameLength * 2) + i] = Math.round(overlap[i]);
             }
         }
+        isPresent = false;
     }
 
     public static boolean isLTPProfile(Profile profile) {

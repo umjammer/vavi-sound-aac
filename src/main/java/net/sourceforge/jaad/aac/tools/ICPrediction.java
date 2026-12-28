@@ -127,7 +127,7 @@ public class ICPrediction {
 
     private static float even(float pf) {
         int i = Float.floatToIntBits(pf);
-        i = (i + 0x00007FFF + (i & 0x00010000 >> 16)) & 0xFFFF0000;
+        i = (i + 0x00007FFF + ((i & 0x00010000) >> 16)) & 0xFFFF0000;
         return Float.intBitsToFloat(i);
     }
 
